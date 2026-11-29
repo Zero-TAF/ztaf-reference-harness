@@ -121,6 +121,17 @@ class TestLoop(unittest.TestCase):
         self.assertEqual(result.verdict, "deny")
         self.assertIn("no decision class", " ".join(result.trace))
 
+    def test_deny_hard_bound_beats_escalation(self):
+        # A mandate-constraint violation denies even when the escalation
+        # threshold is also exceeded: an agent cannot escalate its way past
+        # a hard prohibition (MAN-1, MAN-3, ENF-2).
+        point, chain, subject, store, _ = build_world()
+        result = point.run({"tool": "payments-api", "operation": "refund",
+                            "parameters": {"amount": 2000}}, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIn("hard bound violated", " ".join(result.trace))
+        self.assertTrue(any(r["decision"] == "deny" for r in store.export()["records"]))
+
     def test_deny_grade_insufficiency(self):
         point, chain, subject, store, _ = build_world(min_grade="TG-2", evidenced="TG-1")
         result = point.run({"tool": "payments-api", "operation": "refund",

@@ -18,7 +18,7 @@ The reference decision-point for the Zero-Trust Agent Framework: the runtime loo
 - `ztaf_harness/ao.py` — **Agentic Operations adapters**: discovery card → declared-capability policy fragment (CON-1); profile → mandate subject binding; bootstrap → chain issuance + registry entry + grade-register entry. See the mapping table in the module docstring; the reference card/profile JSON shapes are our proposal for the machine-readable layer the [Agentic-Operation](https://github.com/Agentic-Operation) definitions call for (lodging upstream is owner-gated).
 - `ztaf_harness/cli.py` — `ztaf-harness demo | bootstrap | audit-store`.
 - `examples/` — a discovery card, a profile, and three actions (permit / escalation / deny).
-- `tests/` — 10 tests: permit, escalation-with-approval (three records: case, ruling, enforced execution), deny paths, grade insufficiency (SEC-13), shadow mode, config-honesty rejection, AO adapters including a chain-verified bootstrap.
+- `tests/` — 11 tests: permit, escalation-with-approval (three records: case, ruling, enforced execution), deny paths, grade insufficiency (SEC-13), shadow mode, config-honesty rejection, hard-bounds-beat-escalation deny, AO adapters including a chain-verified bootstrap.
 
 ## What this repository does not own
 

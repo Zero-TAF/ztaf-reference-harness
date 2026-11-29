@@ -61,20 +61,25 @@ class PolicyEngine:
         return grade_rank(evidenced) >= grade_rank(required), required, evidenced
 
     def evaluate_bounds(self, decision_class: dict, parameters: dict) -> tuple[str, Optional[dict]]:
-        """Steps 4a/4b: escalation threshold first, then hard bounds.
+        """Steps 4a/4b: hard bounds first, then the escalation threshold.
 
-        Returns ("escalate", bound) when the escalation threshold is
+        Ordering is normative-aligned: a parameter bound comes from the
+        mandate's constraints (MAN-3), and violating the mandate denies
+        (MAN-1, ENF-2) — an agent cannot escalate its way past a hard
+        prohibition. The escalation threshold (AUT-5) is the
+        authority-within-mandate boundary checked only after the bounds
+        hold.
+
+        Returns ("escalate", threshold) when the escalation threshold is
         exceeded, ("deny", bound) when a hard bound is violated, and
         ("permit", None) otherwise.
         """
+        for bound in decision_class.get("parameter_bounds", []):
+            if _violates(bound, parameters):
+                return "deny", bound
         escalation = decision_class.get("escalation")
         if escalation and _violates(escalation, parameters):
             return "escalate", escalation
-        for bound in decision_class.get("parameter_bounds", []):
-            if _violates(bound, parameters):
-                if escalation and bound.get("field") == escalation.get("field"):
-                    return "escalate", bound
-                return "deny", bound
         return "permit", None
 
 

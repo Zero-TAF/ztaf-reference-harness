@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Callable, Optional
 
 from ztaf_evidence.bundle import assemble as assemble_bundle
-from ztaf_evidence.store import EvidenceStore
+from ztaf_evidence.store import EvidenceStore, canonical_bytes
 from ztaf_mandate.chain import RevocationChecker, verify_chain
 from ztaf_mandate.keys import KeyProvider
 
@@ -41,10 +41,18 @@ def _record(store: EvidenceStore, *, action, decision_class, rule, decision,
             chain_hash, task_identity, now, required, evidenced,
             approver=None, bundle=None) -> dict:
     """Append a decision record; an evidence-write failure fails the action
-    closed (EVD-6)."""
+    closed (EVD-6). Record ids are content-derived (canonical hash of the
+    decision inputs plus the store sequence) so exemplar runs are
+    byte-reproducible — EVD-1's uniqueness comes from the sequence number."""
+    import hashlib
+    seq = len(store.export()["records"])
+    content_id = hashlib.sha256(
+        canonical_bytes({"chain": chain_hash, "rule": rule, "decision": decision,
+                         "action": action})
+    ).hexdigest()[:8]
     rec = {
         "zt_record_version": "0.1.0",
-        "record_id": f"rec-{now.strftime('%Y%m%d%H%M%S')}-{abs(hash((chain_hash, rule, decision))) % 100000:05d}",
+        "record_id": f"rec-{now.strftime('%Y%m%d%H%M%S')}-{seq:04d}-{content_id}",
         "timestamp": now.isoformat().replace("+00:00", "Z"),
         "task_identity": task_identity,
         "mandate_id": chain_hash and _mandate_id_of(chain_hash),
