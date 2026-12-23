@@ -8,7 +8,13 @@ from __future__ import annotations
 import hashlib
 import json
 
-from ztaf_evidence.provenance import ProvenanceError, verify_attestation
+from ztaf_evidence.provenance import (
+    ProvenanceError, TrustConfigurationLedger, verify_attestation,
+)
+
+
+class TrustHistoryError(ProvenanceError):
+    """Required historical trust configuration cannot be established."""
 
 
 def _attestation_hash(attestation: dict) -> str:
@@ -18,7 +24,7 @@ def _attestation_hash(attestation: dict) -> str:
 
 
 def resolve_provenance(assessment_registry, trust_store, action: dict,
-                       decision_class: dict, ava_references: list[dict]) -> list[dict]:
+                       decision_class: dict, ava_references: list[dict], trust_ledger=None) -> list[dict]:
     """Verify one exact signed attestation for every AVA admitted by policy.
 
     Action input shape:
@@ -31,6 +37,7 @@ def resolve_provenance(assessment_registry, trust_store, action: dict,
         required: true
         accepted_issuer_ids: ["..."]       # optional additional issuer allow-list
         required_assessment_scope: "..."  # optional exact scope requirement
+        require_historical_trust_binding: true  # optional; requires trust_ledger
     """
     config = decision_class.get("provenance_assurance", {})
     if not config.get("required", False):
@@ -56,6 +63,18 @@ def resolve_provenance(assessment_registry, trust_store, action: dict,
 
     accepted_issuers = config.get("accepted_issuer_ids")
     required_scope = config.get("required_assessment_scope")
+    require_history = config.get("require_historical_trust_binding", False)
+    if require_history and trust_ledger is None:
+        raise TrustHistoryError("historical issuer trust binding is required but no trust ledger is configured")
+    ledger_export = None
+    if require_history:
+        try:
+            ledger_export = trust_ledger.export()
+        except Exception as exc:
+            raise TrustHistoryError(f"trust ledger export failed: {exc}") from exc
+        valid, reason = TrustConfigurationLedger.verify_export(ledger_export)
+        if not valid:
+            raise TrustHistoryError(f"trust ledger integrity verification failed: {reason}")
     results = []
     for ava_ref in ava_references:
         ava_id = ava_ref["ava_id"]
@@ -73,6 +92,22 @@ def resolve_provenance(assessment_registry, trust_store, action: dict,
             raise ProvenanceError(f"attestation issuer is not accepted by decision-class policy: {ava_id}")
         if required_scope is not None and result["assessment_scope"] != required_scope:
             raise ProvenanceError(f"attestation scope does not match decision-class policy: {ava_id}")
+        history = {}
+        if require_history:
+            matches = [entry for entry in ledger_export["entries"]
+                       if entry.get("snapshot_hash") == result["trust_configuration_hash"]]
+            if len(matches) != 1:
+                raise TrustHistoryError(
+                    f"trust configuration fingerprint does not resolve to exactly one historical snapshot: {ava_id}"
+                )
+            entry = matches[0]
+            history = {
+                "historical_verification_status": "verified_under_recorded_trust",
+                "trust_configuration_hash": result["trust_configuration_hash"],
+                "trust_snapshot_id": entry["snapshot_id"],
+                "trust_ledger_entry_hash": entry["entry_hash"],
+                "trust_snapshot_observed_at": entry["observed_at"],
+            }
         results.append({
             "ava_id": ava_id,
             "ava_hash": ava_ref["ava_hash"],
@@ -85,5 +120,6 @@ def resolve_provenance(assessment_registry, trust_store, action: dict,
             "key_id": result["key_id"],
             "assessment_scope": result["assessment_scope"],
             "trust_basis": result["trust_basis"],
+            **history,
         })
     return results
