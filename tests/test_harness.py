@@ -364,7 +364,7 @@ class TestAVAProvenanceAdmission(unittest.TestCase):
 
     def test_invalid_signature_fails_closed(self):
         point, chain, subject, store, action, attestation = self.configured_attested_world()
-        attestation["organisation"] = "substituted organisation"
+        attestation["signed_at"] = "2026-11-21T00:00:00Z"
         result = point.run(action, chain, NOW, subject)
         self.assertEqual(result.verdict, "deny")
         self.assertIsNone(result.credential)
