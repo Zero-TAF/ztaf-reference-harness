@@ -36,7 +36,7 @@ def validate_policy(policy: dict) -> None:
     for decision_class in policy["decision_classes"]:
         assurance = decision_class.get("vulnerability_assurance")
         if assurance is None:
-            continue
+            assurance = {}
         if not isinstance(assurance, dict):
             raise PolicyError("vulnerability_assurance must be an object")
         if assurance.get("required", False):
