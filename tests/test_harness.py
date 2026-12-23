@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from ztaf_evidence.store import EvidenceStore  # noqa: E402
 from ztaf_evidence.assessments import AssessmentRegistry  # noqa: E402
-from ztaf_evidence.provenance import IssuerTrustStore  # noqa: E402
+from ztaf_evidence.provenance import IssuerTrustStore, TrustConfigurationLedger  # noqa: E402
 from ztaf_mandate.keys import DictKeyProvider, generate_key  # noqa: E402
 from ztaf_mandate.mandate import body_of, mandate_hash, mint  # noqa: E402
 
@@ -392,6 +392,104 @@ class TestAVAProvenanceAdmission(unittest.TestCase):
         result = point.run(action, chain, NOW, subject)
         self.assertEqual(result.verdict, "deny")
         self.assertIn("scope does not match", " ".join(result.trace))
+
+    def _with_historical_trust(self, *, ledger=True):
+        point, chain, subject, store, action, _ = self.configured_attested_world()
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["provenance_assurance"]["require_historical_trust_binding"] = True
+        trust_ledger = TrustConfigurationLedger()
+        trust_ledger.append(point.provenance_trust_store,
+                            observed_at="2026-11-20T00:00:00Z",
+                            reason="test trust configuration activation")
+        point.provenance_trust_ledger = trust_ledger if ledger else None
+        return point, chain, subject, store, action, trust_ledger
+
+    def test_historical_trust_snapshot_is_bound_to_decision_record(self):
+        point, chain, subject, store, action, ledger = self._with_historical_trust()
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "permit")
+        reference = result.record["ava_provenance"][0]
+        self.assertEqual(reference["historical_verification_status"],
+                         "verified_under_recorded_trust")
+        entry = ledger.export()["entries"][0]
+        self.assertEqual(reference["trust_snapshot_id"], entry["snapshot_id"])
+        self.assertEqual(reference["trust_ledger_entry_hash"], entry["entry_hash"])
+        self.assertEqual(reference["trust_configuration_hash"], entry["snapshot_hash"])
+
+    def test_required_historical_trust_without_ledger_fails_closed(self):
+        point, chain, subject, store, action, _ = self._with_historical_trust(ledger=False)
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+        self.assertEqual(result.record["rule_applied"], "POL-AVA-TRUST-HISTORY-FAIL")
+
+    def test_required_historical_trust_fails_closed_in_shadow_mode(self):
+        point, chain, subject, store, action, _ = self._with_historical_trust(ledger=False)
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["shadow"] = True
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertTrue(result.enforced)
+        self.assertIsNone(result.credential)
+        self.assertEqual(result.record["rule_applied"], "POL-AVA-TRUST-HISTORY-FAIL")
+
+    def test_tampered_trust_ledger_fails_closed(self):
+        point, chain, subject, store, action, ledger = self._with_historical_trust()
+        ledger._entries[0]["reason"] = "tampered after recording"
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+        self.assertEqual(result.record["rule_applied"], "POL-AVA-TRUST-HISTORY-FAIL")
+
+    def test_malformed_trust_ledger_export_fails_closed(self):
+        point, chain, subject, store, action, _ = self._with_historical_trust()
+
+        class MalformedLedger:
+            def export(self):
+                return {"trust_ledger_version": "0.1.0", "entries": [], "head": []}
+
+        point.provenance_trust_ledger = MalformedLedger()
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+        self.assertEqual(result.record["rule_applied"], "POL-AVA-TRUST-HISTORY-FAIL")
+
+    def test_unresolved_trust_fingerprint_fails_closed(self):
+        point, chain, subject, store, action, ledger = self._with_historical_trust()
+        ledger._entries.clear()
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+        self.assertEqual(result.record["rule_applied"], "POL-AVA-TRUST-HISTORY-FAIL")
+
+    def test_later_revocation_does_not_rewrite_historical_decision_reference(self):
+        point, chain, subject, store, action, ledger = self._with_historical_trust()
+        result = point.run(action, chain, NOW, subject)
+        reference_before = dict(result.record["ava_provenance"][0])
+        point.provenance_trust_store.revoke_key("test-key-01")
+        ledger.append(point.provenance_trust_store,
+                      observed_at="2026-11-25T00:00:00Z",
+                      reason="test issuer key revocation")
+        self.assertEqual(result.record["ava_provenance"][0], reference_before)
+        valid, reason = TrustConfigurationLedger.verify_export(ledger.export())
+        self.assertTrue(valid, reason)
+        self.assertEqual(reference_before["historical_verification_status"],
+                         "verified_under_recorded_trust")
+
+    def test_policy_rejects_historical_binding_without_provenance_requirement(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world()
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["provenance_assurance"]["required"] = False
+        decision_class["provenance_assurance"]["require_historical_trust_binding"] = True
+        with self.assertRaises(Exception):
+            validate_policy(point.policy.policy)
+
+    def test_policy_rejects_non_boolean_historical_binding_setting(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world()
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["provenance_assurance"]["require_historical_trust_binding"] = "true"
+        with self.assertRaises(Exception):
+            validate_policy(point.policy.policy)
 
     def test_policy_rejects_provenance_without_required_ava_assurance(self):
         point, chain, subject, store, action, _ = self.configured_attested_world()

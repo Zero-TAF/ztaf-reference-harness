@@ -65,6 +65,11 @@ def validate_policy(policy: dict) -> None:
         if provenance is not None:
             if not isinstance(provenance, dict):
                 raise PolicyError("provenance_assurance must be an object")
+            history_required = provenance.get("require_historical_trust_binding", False)
+            if not isinstance(history_required, bool):
+                raise PolicyError("require_historical_trust_binding must be boolean")
+            if history_required and not provenance.get("required", False):
+                raise PolicyError("historical trust binding requires provenance_assurance.required")
             if provenance.get("required", False):
                 if not (assurance and assurance.get("required", False)):
                     raise PolicyError(
