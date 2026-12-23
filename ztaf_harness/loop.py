@@ -133,7 +133,7 @@ class DecisionPoint:
         try:
             ava_references = resolve_assessments(
                 self.assessment_registry, action, decision_class
-            ) if decision_class.get("vulnerability_assurance", {}).get("required", False) else []
+            ) if (decision_class.get("vulnerability_assurance") or {}).get("required", False) else []
         except AssessmentGateError as exc:
             trace.append(f"3a AVA: assurance gate failed — deny ({exc})")
             rec = self._try_record(
@@ -182,7 +182,8 @@ class DecisionPoint:
                                        chain_hash=chain_result.leaf_hash,
                                        task_identity=subject, now=now,
                                        required=required, evidenced=evidenced,
-                                       approver=getattr(approver, "__name__", "approver"))
+                                       approver=getattr(approver, "__name__", "approver"),
+                                       vulnerability_assessments=ava_references)
                     trace.append("5 OVERSIGHT: approved on the bundle — proceed (OVR-4)")
                     return self._permit(action, decision_class, chain_result, now, subject,
                                         trace, required, evidenced, shadow,
@@ -196,7 +197,8 @@ class DecisionPoint:
             trace.append(f"4 EVALUATE: hard bound violated ({bound['field']}) — deny")
             rec = self._try_record(action, decision_class["id"], f"{rule}/bound",
                                    "deny", chain_result.leaf_hash, now, trace,
-                                   required=required, evidenced=evidenced)
+                                   required=required, evidenced=evidenced,
+                                   vulnerability_assessments=ava_references)
             return LoopResult("deny", not shadow, trace, rec)
 
         trace.append(f"4 EVALUATE: within bounds — permit ({'SHADOW' if shadow else 'enforced'})")
