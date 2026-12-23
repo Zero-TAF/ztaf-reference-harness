@@ -260,6 +260,26 @@ class TestVulnerabilityAssuranceGate(unittest.TestCase):
         result = point.run(self.action(registry, version="2.0.0"), chain, NOW, subject)
         self.assertEqual(result.verdict, "deny")
 
+
+    def test_caller_hash_mismatch_fails_closed(self):
+        registry = AssessmentRegistry()
+        registry.submit(self.ava())
+        point, chain, subject, store = self.configured_point(registry)
+        action = self.action(registry)
+        action["vulnerability_assessments"][0]["artifact_hash"] = "zt-sha256:" + "00" * 32
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+
+    def test_ava_component_version_mismatch_fails_closed(self):
+        registry = AssessmentRegistry()
+        artifact = self.ava()
+        artifact["affected_components"][0]["version"] = "0.9.0"
+        registry.submit(artifact)
+        point, chain, subject, store = self.configured_point(registry)
+        result = point.run(self.action(registry), chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+
     def test_unverified_mitigation_fails_when_policy_requires_verification(self):
         registry = AssessmentRegistry()
         registry.submit(self.ava(mitigation_status="not_verified"))
