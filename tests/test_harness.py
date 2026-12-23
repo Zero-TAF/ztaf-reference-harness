@@ -453,6 +453,21 @@ class TestAVAProvenanceAdmission(unittest.TestCase):
         self.assertEqual(reference_before["historical_verification_status"],
                          "verified_under_recorded_trust")
 
+    def test_policy_rejects_historical_binding_without_provenance_requirement(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world()
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["provenance_assurance"]["required"] = False
+        decision_class["provenance_assurance"]["require_historical_trust_binding"] = True
+        with self.assertRaises(Exception):
+            validate_policy(point.policy.policy)
+
+    def test_policy_rejects_non_boolean_historical_binding_setting(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world()
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["provenance_assurance"]["require_historical_trust_binding"] = "true"
+        with self.assertRaises(Exception):
+            validate_policy(point.policy.policy)
+
     def test_policy_rejects_provenance_without_required_ava_assurance(self):
         point, chain, subject, store, action, _ = self.configured_attested_world()
         decision_class = next(iter(point.policy.classes.values()))
