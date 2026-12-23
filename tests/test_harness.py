@@ -208,18 +208,21 @@ class TestVulnerabilityAssuranceGate(unittest.TestCase):
         point.assessment_registry = registry
         return point, chain, subject, store
 
-    def action(self, version="1.0.0"):
+    def action(self, registry, version="1.0.0"):
         return {
             "tool": "payments-api", "operation": "refund",
             "parameters": {"amount": 150},
             "components": [{"component_ref": self.COMPONENT["component_ref"],
                             "version": version}],
-            "vulnerability_assessments": [{"ava_id": "ava-refund-agent-42"}],
+            "vulnerability_assessments": [{
+                "ava_id": "ava-refund-agent-42",
+                "artifact_hash": registry.get("ava-refund-agent-42")["artifact_hash"],
+            }],
         }
 
     def test_required_assessment_without_registry_fails_closed(self):
         point, chain, subject, store = self.configured_point()
-        result = point.run(self.action(), chain, NOW, subject)
+        result = point.run(self.action(registry), chain, NOW, subject)
         self.assertEqual(result.verdict, "deny")
         self.assertIsNone(result.credential)
         self.assertTrue(any(r["rule_applied"] == "POL-AVA-FAIL"
