@@ -362,6 +362,14 @@ class TestAVAProvenanceAdmission(unittest.TestCase):
         self.assertIsNone(result.credential)
         self.assertEqual(result.record["rule_applied"], "POL-AVA-PROVENANCE-FAIL")
 
+    def test_missing_attestation_fails_closed(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world()
+        action["vulnerability_assessment_attestations"] = []
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+        self.assertEqual(result.record["rule_applied"], "POL-AVA-PROVENANCE-FAIL")
+
     def test_invalid_signature_fails_closed(self):
         point, chain, subject, store, action, attestation = self.configured_attested_world()
         attestation["signed_at"] = "2026-11-21T00:00:00Z"
