@@ -10,5 +10,6 @@ concepts.
 from .loop import DecisionPoint, LoopResult
 from .policy import PolicyEngine, PolicyError, is_shadow
 from .assurance import AssessmentGateError, resolve_assessments
+from .provenance import resolve_provenance
 
-__version__ = "0.1.0"
+__version__ = "0.3.0"
