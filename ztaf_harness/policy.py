@@ -65,6 +65,11 @@ def validate_policy(policy: dict) -> None:
         if provenance is not None:
             if not isinstance(provenance, dict):
                 raise PolicyError("provenance_assurance must be an object")
+            history_required = provenance.get("require_historical_trust_binding", False)
+            if not isinstance(history_required, bool):
+                raise PolicyError("require_historical_trust_binding must be boolean")
+            if history_required and not provenance.get("required", False):
+                raise PolicyError("historical trust binding requires provenance_assurance.required")
             if provenance.get("required", False):
                 if not (assurance and assurance.get("required", False)):
                     raise PolicyError(
@@ -76,9 +81,6 @@ def validate_policy(policy: dict) -> None:
                     or any(not isinstance(item, str) or not item.strip() for item in issuers)
                 ):
                     raise PolicyError("accepted_issuer_ids must be a non-empty array of issuer identifiers")
-                history_required = provenance.get("require_historical_trust_binding", False)
-                if not isinstance(history_required, bool):
-                    raise PolicyError("require_historical_trust_binding must be boolean")
                 scope = provenance.get("required_assessment_scope")
                 if scope is not None and (not isinstance(scope, str) or not scope.strip()):
                     raise PolicyError("required_assessment_scope must be a non-empty string")
