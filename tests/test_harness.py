@@ -232,7 +232,7 @@ class TestVulnerabilityAssuranceGate(unittest.TestCase):
         registry = AssessmentRegistry()
         registry.submit(self.ava())
         point, chain, subject, store = self.configured_point(registry)
-        result = point.run(self.action(), chain, NOW, subject)
+        result = point.run(self.action(registry), chain, NOW, subject)
         self.assertEqual(result.verdict, "permit")
         reference = result.record["vulnerability_assessments"][0]
         self.assertEqual(reference["ava_id"], "ava-refund-agent-42")
@@ -243,28 +243,28 @@ class TestVulnerabilityAssuranceGate(unittest.TestCase):
         registry = AssessmentRegistry()
         registry.submit(self.ava(state="provisional"))
         point, chain, subject, store = self.configured_point(registry)
-        result = point.run(self.action(), chain, NOW, subject)
+        result = point.run(self.action(registry), chain, NOW, subject)
         self.assertEqual(result.verdict, "deny")
 
     def test_stale_assessment_is_not_accepted_by_default(self):
         registry = AssessmentRegistry()
         registry.submit(self.ava(currency="stale"))
         point, chain, subject, store = self.configured_point(registry)
-        result = point.run(self.action(), chain, NOW, subject)
+        result = point.run(self.action(registry), chain, NOW, subject)
         self.assertEqual(result.verdict, "deny")
 
     def test_component_version_mismatch_fails_closed(self):
         registry = AssessmentRegistry()
         registry.submit(self.ava())
         point, chain, subject, store = self.configured_point(registry)
-        result = point.run(self.action(version="2.0.0"), chain, NOW, subject)
+        result = point.run(self.action(registry, version="2.0.0"), chain, NOW, subject)
         self.assertEqual(result.verdict, "deny")
 
     def test_unverified_mitigation_fails_when_policy_requires_verification(self):
         registry = AssessmentRegistry()
         registry.submit(self.ava(mitigation_status="not_verified"))
         point, chain, subject, store = self.configured_point(registry, require_verified=True)
-        result = point.run(self.action(), chain, NOW, subject)
+        result = point.run(self.action(registry), chain, NOW, subject)
         self.assertEqual(result.verdict, "deny")
 
 class TestAgenticOperationsAdapters(unittest.TestCase):
