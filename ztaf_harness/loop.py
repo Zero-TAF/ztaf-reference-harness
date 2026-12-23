@@ -20,7 +20,7 @@ from ztaf_mandate.keys import KeyProvider
 
 from .policy import PolicyEngine, is_shadow
 from .assurance import AssessmentGateError, resolve_assessments
-from .provenance import resolve_provenance
+from .provenance import resolve_provenance, TrustHistoryError
 from ztaf_evidence.provenance import ProvenanceError
 
 # The reference executor: pure simulation, no side effects. A real
@@ -96,6 +96,7 @@ class DecisionPoint:
         executor: Optional[Executor] = None,
         assessment_registry=None,
         provenance_trust_store=None,
+        provenance_trust_ledger=None,
     ):
         self.policy = policy
         self.keys = keys
@@ -103,6 +104,7 @@ class DecisionPoint:
         self.store = store
         self.assessment_registry = assessment_registry
         self.provenance_trust_store = provenance_trust_store
+        self.provenance_trust_ledger = provenance_trust_ledger
         self.executor = executor or (lambda action, credential: {
             "executed": True, "tool": action["tool"], "operation": action["operation"]
         })
@@ -161,8 +163,18 @@ class DecisionPoint:
         try:
             ava_provenance = resolve_provenance(
                 self.assessment_registry, self.provenance_trust_store,
-                action, decision_class, ava_references,
+                action, decision_class, ava_references, self.provenance_trust_ledger,
             ) if (decision_class.get("provenance_assurance") or {}).get("required", False) else []
+        except TrustHistoryError as exc:
+            trace.append(f"3b AVA TRUST HISTORY: verification failed — deny ({exc})")
+            rec = self._try_record(
+                action, decision_class["id"], "POL-AVA-TRUST-HISTORY-FAIL", "deny",
+                chain_result.leaf_hash, now, trace,
+                required=required, evidenced=evidenced,
+                vulnerability_assessments=ava_references,
+                provenance_failure=str(exc),
+            )
+            return LoopResult("deny", True, trace, rec)
         except ProvenanceError as exc:
             trace.append(f"3b AVA PROVENANCE: verification failed — deny ({exc})")
             rec = self._try_record(
