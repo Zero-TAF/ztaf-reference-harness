@@ -7,7 +7,7 @@ The reference decision-point for the Zero-Trust Agent Framework: the runtime loo
 | Authority | Reference implementation — normative behaviour: [ztaf-spec](https://github.com/Zero-TAF/ztaf-spec) (trust clauses), [ztaf-architecture](https://github.com/Zero-TAF/ztaf-architecture) (runtime loop, boundaries) |
 | Tier | T4 (realization) |
 | Wave | W4 |
-| Version | 0.4.0 |
+| Version | 0.4.1 |
 | Status | Active |
 | Licence | MIT |
 
@@ -16,7 +16,7 @@ The reference decision-point for the Zero-Trust Agent Framework: the runtime loo
 - `ztaf_harness/policy.py` — the policy engine and grade register: decision classes (AUT-1), escalation thresholds (AUT-5), grade sufficiency (ASM-2/SEC-13), shadow marking (ENF-8); refuses agent-mutable configuration (ENF-6).
 - `ztaf_harness/loop.py` — the decision-point loop: resolve → verify → grade → AVA assurance → AVA provenance → evaluate → escalate (with evidence bundle, OVR-1) → broker (single-use post-authorisation credentials, SEC-3) → execute → record (EVD-6 ordering: the evidence is written before execution) → emit. Fail-closed at every marked point.
 - `ztaf_harness/assurance.py` — operator-policy-driven AVA resolution: exact AVA identifier and content-hash verification, exact action component/version binding, active lifecycle, accepted assessment state and currency, optional mitigation-verification gate, and immutable decision-record reference construction. It never interprets source scores or derives Tough Grades.
-- `ztaf_harness/provenance.py` — CR-ZTAF-018/020 runtime admission of signed assessor provenance. Requires an exact Ed25519 attestation for each admitted AVA, verifies it against the injected `IssuerTrustStore`, applies optional issuer/scope constraints, and, when required by policy, verifies the historical trust ledger and binds the exact trust snapshot ID, fingerprint and ledger-entry hash into decision records.
+- `ztaf_harness/provenance.py` — CR-ZTAF-018/020 runtime admission of signed assessor provenance, including the complete normative verification-outcome set carried into immutable decision records. Requires an exact Ed25519 attestation for each admitted AVA, verifies it against the injected `IssuerTrustStore`, applies optional issuer/scope constraints, and, when required by policy, verifies the historical trust ledger and binds the exact trust snapshot ID, fingerprint and ledger-entry hash into decision records.
 - `ztaf_harness/ao.py` — **Agentic Operations adapters**: discovery card → declared-capability policy fragment (CON-1); profile → mandate subject binding; bootstrap → chain issuance + registry entry + grade-register entry. See the mapping table in the module docstring; the reference card/profile JSON shapes are our proposal for the machine-readable layer the [Agentic-Operation](https://github.com/Agentic-Operation) definitions call for (lodging upstream is owner-gated).
 - `ztaf_harness/cli.py` — `ztaf-harness demo | bootstrap | audit-store`.
 - `examples/` — a discovery card, a profile, and three actions (permit / escalation / deny).
