@@ -7,19 +7,20 @@ The reference decision-point for the Zero-Trust Agent Framework: the runtime loo
 | Authority | Reference implementation — normative behaviour: [ztaf-spec](https://github.com/Zero-TAF/ztaf-spec) (trust clauses), [ztaf-architecture](https://github.com/Zero-TAF/ztaf-architecture) (runtime loop, boundaries) |
 | Tier | T4 (realization) |
 | Wave | W4 |
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Status | Active |
 | Licence | MIT |
 
 ## What this repository owns
 
 - `ztaf_harness/policy.py` — the policy engine and grade register: decision classes (AUT-1), escalation thresholds (AUT-5), grade sufficiency (ASM-2/SEC-13), shadow marking (ENF-8); refuses agent-mutable configuration (ENF-6).
-- `ztaf_harness/loop.py` — the decision-point loop: resolve → verify → grade → AVA assurance → evaluate → escalate (with evidence bundle, OVR-1) → broker (single-use post-authorisation credentials, SEC-3) → execute → record (EVD-6 ordering: the evidence is written before execution) → emit. Fail-closed at every marked point.
+- `ztaf_harness/loop.py` — the decision-point loop: resolve → verify → grade → AVA assurance → AVA provenance → evaluate → escalate (with evidence bundle, OVR-1) → broker (single-use post-authorisation credentials, SEC-3) → execute → record (EVD-6 ordering: the evidence is written before execution) → emit. Fail-closed at every marked point.
 - `ztaf_harness/assurance.py` — operator-policy-driven AVA resolution: exact AVA identifier and content-hash verification, exact action component/version binding, active lifecycle, accepted assessment state and currency, optional mitigation-verification gate, and immutable decision-record reference construction. It never interprets source scores or derives Tough Grades.
+- `ztaf_harness/provenance.py` — CR-ZTAF-018 runtime admission of signed assessor provenance. Requires an exact Ed25519 attestation for each admitted AVA, verifies it against the injected `IssuerTrustStore`, applies optional issuer/scope policy constraints, and binds the verification outcome and attestation hash into decision records.
 - `ztaf_harness/ao.py` — **Agentic Operations adapters**: discovery card → declared-capability policy fragment (CON-1); profile → mandate subject binding; bootstrap → chain issuance + registry entry + grade-register entry. See the mapping table in the module docstring; the reference card/profile JSON shapes are our proposal for the machine-readable layer the [Agentic-Operation](https://github.com/Agentic-Operation) definitions call for (lodging upstream is owner-gated).
 - `ztaf_harness/cli.py` — `ztaf-harness demo | bootstrap | audit-store`.
 - `examples/` — a discovery card, a profile, and three actions (permit / escalation / deny).
-- `tests/` — 19 tests: permit, escalation-with-approval (three records: case, ruling, enforced execution), deny paths, grade insufficiency (SEC-13), shadow mode, config-honesty rejection, hard-bounds-beat-escalation deny, AO adapters including a chain-verified bootstrap.
+- `tests/` — runtime-loop, AVA admissibility, signed provenance, policy validation, and Agentic Operations adapter tests, including fail-closed controls.
 
 ## What this repository does not own
 
@@ -34,7 +35,7 @@ The reference decision-point for the Zero-Trust Agent Framework: the runtime loo
 ```bash
 pip install -r requirements.txt     # cryptography + the two substrate references
 # or, from a flat checkout of the estate: the tests add sibling paths themselves
-python -m unittest discover -s tests -v        # 10 tests
+python -m unittest discover -s tests -v
 python -m ztaf_harness.cli demo                # the end-to-end demo
 ```
 
@@ -45,4 +46,4 @@ python -m ztaf_conformance.cli audit --bundle <your bundle>   # ztaf-conformance
 python -m ztaf_evaluation.cli check --store evidence-export.json --baseline baseline.json
 ```
 
-**Reference only** — no real side effects, no network, no persistence beyond the demo's JSON files. AVA enforcement is opt-in per decision class through operator-owned `vulnerability_assurance` policy. A required gate denies when the registry is unavailable, no exact AVA reference is supplied, the artifact hash or lifecycle is invalid, the assessment state/currency is unacceptable, or required component references and versions do not match.
+**Reference only** — no real side effects, no network, no persistence beyond the demo's JSON files. AVA enforcement is opt-in per decision class through operator-owned `vulnerability_assurance` policy. CR-ZTAF-018 adds a separate, optional `provenance_assurance` policy dimension; when required, every AVA admitted by the class must carry a signed attestation and pass issuer-trust, key-validity, signature, snapshot-binding and assessment-scope checks. Configure `DecisionPoint` with both the `AssessmentRegistry` and an `IssuerTrustStore`. Action proposals supply `vulnerability_assessment_attestations`, keyed by exact `ava_id`. Provenance failure denies before policy evaluation, credential issuance or execution. Neither AVA nor provenance evidence determines Tough Grade, authority, or vulnerability score.
