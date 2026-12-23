@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import sys
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ROOT = Path(__file__).resolve().parents[1]
 for sibling in ("ztaf-mandate", "ztaf-evidence"):
@@ -16,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from ztaf_evidence.store import EvidenceStore  # noqa: E402
 from ztaf_evidence.assessments import AssessmentRegistry  # noqa: E402
+from ztaf_evidence.provenance import IssuerTrustStore  # noqa: E402
 from ztaf_mandate.keys import DictKeyProvider, generate_key  # noqa: E402
 from ztaf_mandate.mandate import body_of, mandate_hash, mint  # noqa: E402
 
@@ -286,6 +292,106 @@ class TestVulnerabilityAssuranceGate(unittest.TestCase):
         point, chain, subject, store = self.configured_point(registry, require_verified=True)
         result = point.run(self.action(registry), chain, NOW, subject)
         self.assertEqual(result.verdict, "deny")
+
+class TestAVAProvenanceAdmission(unittest.TestCase):
+    COMPONENT = TestVulnerabilityAssuranceGate.COMPONENT
+
+    def configured_attested_world(self, *, trust_store=True, accepted_issuer=None,
+                                   required_scope="production-assessment"):
+        fixture = TestVulnerabilityAssuranceGate()
+        registry = AssessmentRegistry()
+        registry.submit(fixture.ava())
+        point, chain, subject, store = fixture.configured_point(registry)
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["provenance_assurance"] = {
+            "required": True,
+            **({"accepted_issuer_ids": [accepted_issuer]} if accepted_issuer else {}),
+            **({"required_assessment_scope": required_scope} if required_scope else {}),
+        }
+
+        private_key = Ed25519PrivateKey.generate()
+        public_bytes = private_key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        trust = IssuerTrustStore()
+        trust.register_key(
+            key_id="test-key-01", issuer_id="trusted-assessor-org",
+            public_key=base64.b64encode(public_bytes).decode("ascii"),
+            valid_from="2026-01-01T00:00:00Z",
+            valid_until="2027-01-01T00:00:00Z",
+            authorised_scopes=["production-assessment"],
+        )
+        point.provenance_trust_store = trust if trust_store else None
+
+        ava = registry.get("ava-refund-agent-42")
+        attestation = {
+            "attestation_version": "0.1.0",
+            "ava_id": ava["ava_id"],
+            "ava_hash": ava["artifact_hash"],
+            "issuer_id": "trusted-assessor-org",
+            "key_id": "test-key-01",
+            "assessor_id": "test-assessor",
+            "organisation": "Zero-TAF tests",
+            "assessment_scope": "production-assessment",
+            "signed_at": "2026-11-20T00:00:00Z",
+            "algorithm": "Ed25519",
+        }
+        signed = json.dumps(attestation, sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=False).encode("utf-8")
+        attestation["signature"] = base64.b64encode(private_key.sign(signed)).decode("ascii")
+        action = fixture.action(registry)
+        action["vulnerability_assessment_attestations"] = [{
+            "ava_id": ava["ava_id"], "attestation": attestation,
+        }]
+        return point, chain, subject, store, action, attestation
+
+    def test_valid_attestation_is_bound_to_decision_record(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world()
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "permit")
+        provenance = result.record["ava_provenance"][0]
+        self.assertEqual(provenance["provenance_status"], "verified")
+        self.assertEqual(provenance["issuer_id"], "trusted-assessor-org")
+        self.assertEqual(provenance["ava_id"], "ava-refund-agent-42")
+        self.assertTrue(provenance["attestation_hash"].startswith("zt-sha256:"))
+
+    def test_missing_trust_store_fails_closed_before_credential(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world(trust_store=False)
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+        self.assertEqual(result.record["rule_applied"], "POL-AVA-PROVENANCE-FAIL")
+
+    def test_invalid_signature_fails_closed(self):
+        point, chain, subject, store, action, attestation = self.configured_attested_world()
+        attestation["organisation"] = "substituted organisation"
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+
+    def test_policy_issuer_allow_list_is_enforced(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world(
+            accepted_issuer="different-issuer"
+        )
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIn("issuer is not accepted", " ".join(result.trace))
+
+    def test_policy_assessment_scope_is_enforced(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world(
+            required_scope="independent-assessment"
+        )
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIn("scope does not match", " ".join(result.trace))
+
+    def test_policy_rejects_provenance_without_required_ava_assurance(self):
+        point, chain, subject, store, action, _ = self.configured_attested_world()
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["vulnerability_assurance"]["required"] = False
+        with self.assertRaises(Exception):
+            validate_policy(point.policy.policy)
+
 
 class TestAgenticOperationsAdapters(unittest.TestCase):
     def test_card_loads_and_fragment_maps(self):
