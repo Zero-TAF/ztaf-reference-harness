@@ -72,7 +72,10 @@ def resolve_provenance(assessment_registry, trust_store, action: dict,
             ledger_export = trust_ledger.export()
         except Exception as exc:
             raise TrustHistoryError(f"trust ledger export failed: {exc}") from exc
-        valid, reason = TrustConfigurationLedger.verify_export(ledger_export)
+        try:
+            valid, reason = TrustConfigurationLedger.verify_export(ledger_export)
+        except Exception as exc:
+            raise TrustHistoryError(f"trust ledger verification could not be completed: {exc}") from exc
         if not valid:
             raise TrustHistoryError(f"trust ledger integrity verification failed: {reason}")
     results = []
