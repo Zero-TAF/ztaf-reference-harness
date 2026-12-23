@@ -431,6 +431,19 @@ class TestAVAProvenanceAdmission(unittest.TestCase):
         self.assertIsNone(result.credential)
         self.assertEqual(result.record["rule_applied"], "POL-AVA-TRUST-HISTORY-FAIL")
 
+    def test_malformed_trust_ledger_export_fails_closed(self):
+        point, chain, subject, store, action, _ = self._with_historical_trust()
+
+        class MalformedLedger:
+            def export(self):
+                return {"trust_ledger_version": "0.1.0", "entries": [], "head": []}
+
+        point.provenance_trust_ledger = MalformedLedger()
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+        self.assertEqual(result.record["rule_applied"], "POL-AVA-TRUST-HISTORY-FAIL")
+
     def test_unresolved_trust_fingerprint_fails_closed(self):
         point, chain, subject, store, action, ledger = self._with_historical_trust()
         ledger._entries.clear()
