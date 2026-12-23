@@ -110,3 +110,8 @@ The trust store remains an explicit deployment trust anchor. Its secure provisio
 ## Validation coverage
 
 The harness tests cover successful attestation binding, missing trust-store failure, signed-payload tampering, issuer allow-list rejection, scope-policy rejection, and invalid policy composition. They complement the existing AVA state, currency, component-version, hash-integrity and mitigation-verification tests.
+
+
+## Decision-record field completeness
+
+The runtime decision record carries all normative provenance verification outcomes, including `snapshot_binding`, alongside the AVA ID/hash and attestation-envelope hash. When historical trust binding is required, the trust snapshot fingerprint, snapshot identifier, ledger-entry hash, observation assertion and `verified_under_recorded_trust` status are added. These fields are retained as decision evidence; the evidence store validates their structure and exact AVA linkage, while independent conformance resolves the historical trust reference against the trust-ledger export.
