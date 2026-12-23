@@ -30,6 +30,10 @@ The reference decision-point for the Zero-Trust Agent Framework: the runtime loo
 - Registries and revocation services — [ztaf-registry](https://github.com/Zero-TAF/ztaf-registry) (the demo writes registry-shaped files; the registry reference owns the semantics).
 - Real side effects — the executor is a pure simulator; wiring a real brokered call is a deployment concern behind boundary B3.
 
+## Runtime historical trust binding (CR-ZTAF-020)
+
+The `provenance_assurance.require_historical_trust_binding` policy flag is optional and defaults to false for compatibility. When enabled, `DecisionPoint` must receive the evidence-plane `TrustConfigurationLedger` through `provenance_trust_ledger`, in addition to the active `IssuerTrustStore`. The harness verifies the complete exported ledger, resolves the exact trust configuration fingerprint used for the Ed25519 attestation, and persists the snapshot ID, ledger entry hash and `verified_under_recorded_trust` status with the AVA provenance reference. Missing, malformed, tampered or unresolved history fails closed with `POL-AVA-TRUST-HISTORY-FAIL`. Later revocation does not retroactively alter an earlier decision record. The ledger's observation time remains a caller assertion, not a trusted timestamp. See [the runtime historical trust binding profile](docs/ava-historical-trust-runtime-binding.md).
+
 ## Running
 
 ```bash
