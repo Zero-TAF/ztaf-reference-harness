@@ -423,6 +423,16 @@ class TestAVAProvenanceAdmission(unittest.TestCase):
         self.assertIsNone(result.credential)
         self.assertEqual(result.record["rule_applied"], "POL-AVA-TRUST-HISTORY-FAIL")
 
+    def test_required_historical_trust_fails_closed_in_shadow_mode(self):
+        point, chain, subject, store, action, _ = self._with_historical_trust(ledger=False)
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["shadow"] = True
+        result = point.run(action, chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertTrue(result.enforced)
+        self.assertIsNone(result.credential)
+        self.assertEqual(result.record["rule_applied"], "POL-AVA-TRUST-HISTORY-FAIL")
+
     def test_tampered_trust_ledger_fails_closed(self):
         point, chain, subject, store, action, ledger = self._with_historical_trust()
         ledger._entries[0]["reason"] = "tampered after recording"
