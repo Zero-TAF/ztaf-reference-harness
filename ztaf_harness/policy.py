@@ -61,6 +61,24 @@ def validate_policy(policy: dict) -> None:
                 {"current", "review_due", "reassessment_required", "stale", "not_determined"}
             ):
                 raise PolicyError("invalid accepted_currency_statuses")
+        provenance = decision_class.get("provenance_assurance")
+        if provenance is not None:
+            if not isinstance(provenance, dict):
+                raise PolicyError("provenance_assurance must be an object")
+            if provenance.get("required", False):
+                if not (assurance and assurance.get("required", False)):
+                    raise PolicyError(
+                        f"{decision_class.get('id')}: provenance assurance requires vulnerability_assurance"
+                    )
+                issuers = provenance.get("accepted_issuer_ids")
+                if issuers is not None and (
+                    not isinstance(issuers, list) or not issuers
+                    or any(not isinstance(item, str) or not item.strip() for item in issuers)
+                ):
+                    raise PolicyError("accepted_issuer_ids must be a non-empty array of issuer identifiers")
+                scope = provenance.get("required_assessment_scope")
+                if scope is not None and (not isinstance(scope, str) or not scope.strip()):
+                    raise PolicyError("required_assessment_scope must be a non-empty string")
     register = policy.get("grade_register")
     if not isinstance(register, dict) or not register:
         raise PolicyError("grade_register must map decision classes to evidenced grades (ASM-2)")
