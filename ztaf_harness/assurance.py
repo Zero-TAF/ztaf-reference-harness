@@ -42,6 +42,20 @@ def resolve_assessments(registry, action: dict, decision_class: dict) -> list[di
     accepted_states = set(config.get("accepted_assessment_states", ["complete"]))
     accepted_currency = set(config.get("accepted_currency_statuses", ["current"]))
     require_verified = bool(config.get("require_verified_mitigations", False))
+    action_components = action.get("components", [])
+    if not isinstance(action_components, list):
+        raise AssessmentGateError("action components must be an array")
+    action_bindings = {
+        (item.get("component_ref"), item.get("version"))
+        for item in action_components if isinstance(item, dict)
+    }
+    for requirement in requirements:
+        key = (requirement.get("component_ref"), requirement.get("version"))
+        if key not in action_bindings:
+            raise AssessmentGateError(
+                f"action component binding does not match required ref/version: {key[0]}@{key[1]}"
+            )
+
     supplied = action.get("vulnerability_assessments", [])
     if not isinstance(supplied, list) or not supplied:
         raise AssessmentGateError("required AVA references were not supplied with the action")
