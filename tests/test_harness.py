@@ -15,6 +15,7 @@ for sibling in ("ztaf-mandate", "ztaf-evidence"):
 sys.path.insert(0, str(ROOT))
 
 from ztaf_evidence.store import EvidenceStore  # noqa: E402
+from ztaf_evidence.assessments import AssessmentRegistry  # noqa: E402
 from ztaf_mandate.keys import DictKeyProvider, generate_key  # noqa: E402
 from ztaf_mandate.mandate import body_of, mandate_hash, mint  # noqa: E402
 
@@ -158,6 +159,110 @@ class TestLoop(unittest.TestCase):
                              "grade_sufficiency_enabled": True,
                              "fail_closed_wiring": True})
 
+
+
+class TestVulnerabilityAssuranceGate(unittest.TestCase):
+    COMPONENT = {"component_ref": "urn:zt:agent:refund-agent-42",
+                 "component_type": "agent", "version": "1.0.0"}
+
+    def ava(self, state="complete", currency="current", mitigation_status="verified"):
+        return {
+            "zt_ava_version": "0.1.0",
+            "ava_id": "ava-refund-agent-42",
+            "lifecycle_status": "active",
+            "assessment_state": state,
+            "vulnerability": {
+                "vulnerability_id": "fixture-vuln-01",
+                "description": "Synthetic test vulnerability.",
+                "exploit_path": {"description": "Synthetic exploit path."},
+            },
+            "affected_components": [dict(self.COMPONENT)],
+            "method_assessments": [{
+                "method_id": "OWASP-AIVSS", "method_version": "1.0",
+                "source_reference": "https://example.invalid/aivss",
+                "assessed_at": "2026-11-20T00:00:00Z",
+                "source_result": {"synthetic": True, "unknown_dimension": "X"},
+            }],
+            "evidence": [],
+            "assessor": {"assessor_id": "test-assessor", "organisation": "Zero-TAF tests"},
+            "assessed_at": "2026-11-20T00:00:00Z",
+            "currency": {"status": currency, "basis": "Synthetic test fixture."},
+            "mitigations": [{
+                "mitigation_id": "mit-1", "description": "Synthetic mitigation",
+                "claim_status": "implemented", "verification_status": mitigation_status,
+            }],
+            "residual_exposure": {"statement": "Unknown", "basis": "Synthetic fixture."},
+            "reassessment_triggers": ["component version changes"],
+        }
+
+    def configured_point(self, registry=None, require_verified=False):
+        point, chain, subject, store, _ = build_world()
+        decision_class = next(iter(point.policy.classes.values()))
+        decision_class["vulnerability_assurance"] = {
+            "required": True,
+            "required_components": [dict(self.COMPONENT)],
+            "accepted_assessment_states": ["complete"],
+            "accepted_currency_statuses": ["current"],
+            "require_verified_mitigations": require_verified,
+        }
+        point.assessment_registry = registry
+        return point, chain, subject, store
+
+    def action(self, version="1.0.0"):
+        return {
+            "tool": "payments-api", "operation": "refund",
+            "parameters": {"amount": 150},
+            "components": [{"component_ref": self.COMPONENT["component_ref"],
+                            "version": version}],
+            "vulnerability_assessments": [{"ava_id": "ava-refund-agent-42"}],
+        }
+
+    def test_required_assessment_without_registry_fails_closed(self):
+        point, chain, subject, store = self.configured_point()
+        result = point.run(self.action(), chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+        self.assertIsNone(result.credential)
+        self.assertTrue(any(r["rule_applied"] == "POL-AVA-FAIL"
+                            for r in store.export()["records"]))
+
+    def test_valid_assessment_is_bound_to_decision_record(self):
+        registry = AssessmentRegistry()
+        registry.submit(self.ava())
+        point, chain, subject, store = self.configured_point(registry)
+        result = point.run(self.action(), chain, NOW, subject)
+        self.assertEqual(result.verdict, "permit")
+        reference = result.record["vulnerability_assessments"][0]
+        self.assertEqual(reference["ava_id"], "ava-refund-agent-42")
+        self.assertEqual(reference["component_refs"], [self.COMPONENT["component_ref"]])
+        self.assertTrue(reference["ava_hash"].startswith("zt-sha256:"))
+
+    def test_provisional_assessment_is_not_accepted_by_default(self):
+        registry = AssessmentRegistry()
+        registry.submit(self.ava(state="provisional"))
+        point, chain, subject, store = self.configured_point(registry)
+        result = point.run(self.action(), chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+
+    def test_stale_assessment_is_not_accepted_by_default(self):
+        registry = AssessmentRegistry()
+        registry.submit(self.ava(currency="stale"))
+        point, chain, subject, store = self.configured_point(registry)
+        result = point.run(self.action(), chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+
+    def test_component_version_mismatch_fails_closed(self):
+        registry = AssessmentRegistry()
+        registry.submit(self.ava())
+        point, chain, subject, store = self.configured_point(registry)
+        result = point.run(self.action(version="2.0.0"), chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
+
+    def test_unverified_mitigation_fails_when_policy_requires_verification(self):
+        registry = AssessmentRegistry()
+        registry.submit(self.ava(mitigation_status="not_verified"))
+        point, chain, subject, store = self.configured_point(registry, require_verified=True)
+        result = point.run(self.action(), chain, NOW, subject)
+        self.assertEqual(result.verdict, "deny")
 
 class TestAgenticOperationsAdapters(unittest.TestCase):
     def test_card_loads_and_fragment_maps(self):
