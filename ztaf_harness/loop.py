@@ -19,6 +19,7 @@ from ztaf_mandate.chain import RevocationChecker, verify_chain
 from ztaf_mandate.keys import KeyProvider
 
 from .policy import PolicyEngine, is_shadow
+from .assurance import AssessmentGateError, resolve_assessments
 
 # The reference executor: pure simulation, no side effects. A real
 # deployment replaces this with the brokered call (B3).
@@ -39,7 +40,7 @@ class LoopResult:
 
 def _record(store: EvidenceStore, *, action, decision_class, rule, decision,
             chain_hash, task_identity, now, required, evidenced,
-            approver=None, bundle=None) -> dict:
+            approver=None, bundle=None, vulnerability_assessments=None) -> dict:
     """Append a decision record; an evidence-write failure fails the action
     closed (EVD-6). Record ids are content-derived (canonical hash of the
     decision inputs plus the store sequence) so exemplar runs are
@@ -68,6 +69,8 @@ def _record(store: EvidenceStore, *, action, decision_class, rule, decision,
         rec["approver"] = approver
     if bundle:
         rec["evidence_bundle_hash"] = bundle["bundle_hash"]
+    if vulnerability_assessments:
+        rec["vulnerability_assessments"] = vulnerability_assessments
     store.append(rec)  # raises -> the caller treats the action as not-happened
     return rec
 
@@ -84,11 +87,13 @@ class DecisionPoint:
         revocation: RevocationChecker,
         store: EvidenceStore,
         executor: Optional[Executor] = None,
+        assessment_registry=None,
     ):
         self.policy = policy
         self.keys = keys
         self.revocation = revocation
         self.store = store
+        self.assessment_registry = assessment_registry
         self.executor = executor or (lambda action, credential: {
             "executed": True, "tool": action["tool"], "operation": action["operation"]
         })
@@ -124,6 +129,24 @@ class DecisionPoint:
         trace.append(f"2 VERIFY: chain OK ({chain_result.leaf_hash[:24]}…)")
         trace.append(f"3 GRADE: {required} ≤ evidenced {evidenced} — sufficient")
 
+        # 3a. VULNERABILITY ASSURANCE (ZT-NM-ENF-9, ZT-NM-EVD-8).
+        try:
+            ava_references = resolve_assessments(
+                self.assessment_registry, action, decision_class
+            ) if (decision_class.get("vulnerability_assurance") or {}).get("required", False) else []
+        except AssessmentGateError as exc:
+            trace.append(f"3a AVA: assurance gate failed — deny ({exc})")
+            rec = self._try_record(
+                action, decision_class["id"], "POL-AVA-FAIL", "deny",
+                chain_result.leaf_hash, now, trace,
+                required=required, evidenced=evidenced,
+            )
+            return LoopResult("deny", True, trace, rec)
+        trace.append(
+            f"3a AVA: {len(ava_references)} immutable assessment reference(s) resolved"
+            if ava_references else "3a AVA: no assessment required by this decision class"
+        )
+
         # 4. EVALUATE bounds and escalation threshold (ENF-2, AUT-5)
         verdict, bound = self.policy.evaluate_bounds(decision_class, parameters)
         shadow = is_shadow(decision_class)
@@ -148,7 +171,8 @@ class DecisionPoint:
             rec = _record(self.store, action=action, decision_class=decision_class["id"],
                           rule=rule, decision="escalate", chain_hash=chain_result.leaf_hash,
                           task_identity=subject, now=now, required=required,
-                          evidenced=evidenced, bundle=bundle)
+                          evidenced=evidenced, bundle=bundle,
+                          vulnerability_assessments=ava_references)
             if approver is not None:
                 ruling = approver(bundle)
                 if ruling == "approve":
@@ -158,11 +182,13 @@ class DecisionPoint:
                                        chain_hash=chain_result.leaf_hash,
                                        task_identity=subject, now=now,
                                        required=required, evidenced=evidenced,
-                                       approver=getattr(approver, "__name__", "approver"))
+                                       approver=getattr(approver, "__name__", "approver"),
+                                       vulnerability_assessments=ava_references)
                     trace.append("5 OVERSIGHT: approved on the bundle — proceed (OVR-4)")
                     return self._permit(action, decision_class, chain_result, now, subject,
                                         trace, required, evidenced, shadow,
-                                        approval_record=approval, bundle=bundle)
+                                        approval_record=approval, bundle=bundle,
+                                        vulnerability_assessments=ava_references)
                 trace.append("5 OVERSIGHT: denied — stop")
                 return LoopResult("deny", not shadow, trace, rec, bundle=bundle)
             return LoopResult("escalate", not shadow, trace, rec, bundle=bundle)
@@ -171,15 +197,18 @@ class DecisionPoint:
             trace.append(f"4 EVALUATE: hard bound violated ({bound['field']}) — deny")
             rec = self._try_record(action, decision_class["id"], f"{rule}/bound",
                                    "deny", chain_result.leaf_hash, now, trace,
-                                   required=required, evidenced=evidenced)
+                                   required=required, evidenced=evidenced,
+                                   vulnerability_assessments=ava_references)
             return LoopResult("deny", not shadow, trace, rec)
 
         trace.append(f"4 EVALUATE: within bounds — permit ({'SHADOW' if shadow else 'enforced'})")
         return self._permit(action, decision_class, chain_result, now, subject,
-                            trace, required, evidenced, shadow)
+                            trace, required, evidenced, shadow,
+                            vulnerability_assessments=ava_references)
 
     def _permit(self, action, decision_class, chain_result, now, subject,
-                trace, required, evidenced, shadow, approval_record=None, bundle=None):
+                trace, required, evidenced, shadow, approval_record=None, bundle=None,
+                vulnerability_assessments=None):
         # 6. AUTHORISE/BROKER (ENF-5, SEC-3): credential after authorisation,
         # scoped to the class, single-use.
         credential = {
@@ -196,7 +225,8 @@ class DecisionPoint:
                          rule=decision_class["id"], decision="permit",
                          chain_hash=chain_result.leaf_hash, task_identity=subject,
                          now=now, required=required, evidenced=evidenced,
-                         approver=approval_record["approver"] if approval_record else None)
+                         approver=approval_record["approver"] if approval_record else None,
+                         vulnerability_assessments=vulnerability_assessments)
         outcome = self.executor(action, credential)
         trace.append(f"7 EXECUTE: {outcome}")
 
@@ -206,14 +236,15 @@ class DecisionPoint:
                           not shadow, trace, record, approval_record, bundle, credential)
 
     def _try_record(self, action, class_id, rule, decision, chain_hash, now, trace,
-                    required=None, evidenced=None):
+                    required=None, evidenced=None, vulnerability_assessments=None):
         """Best-effort record on early denials; a broken store must not mask
         the deny itself."""
         try:
             return _record(self.store, action=action, decision_class=class_id, rule=rule,
                            decision=decision, chain_hash=chain_hash,
                            task_identity=action.get("parameters", {}).get("subject", "unknown"),
-                           now=now, required=required or "TG-0", evidenced=evidenced or "TG-0")
+                           now=now, required=required or "TG-0", evidenced=evidenced or "TG-0",
+                           vulnerability_assessments=vulnerability_assessments)
         except Exception as exc:  # EVD-6: the store is down; the action is dead
             trace.append(f"EVIDENCE: write failed ({exc}) — action did not happen")
             return None

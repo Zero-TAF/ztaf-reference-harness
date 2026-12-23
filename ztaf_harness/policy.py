@@ -33,6 +33,34 @@ def validate_policy(policy: dict) -> None:
         raise PolicyError("grade_sufficiency_enabled MUST be true (SEC-13, CC-7)")
     if not policy.get("fail_closed_wiring", False):
         raise PolicyError("fail_closed_wiring MUST be true (ENF-3, CC-14)")
+    for decision_class in policy["decision_classes"]:
+        assurance = decision_class.get("vulnerability_assurance")
+        if assurance is None:
+            continue
+        if not isinstance(assurance, dict):
+            raise PolicyError("vulnerability_assurance must be an object")
+        if assurance.get("required", False):
+            components = assurance.get("required_components")
+            if not isinstance(components, list) or not components:
+                raise PolicyError(
+                    f"{decision_class.get('id')}: required AVA policy needs required_components"
+                )
+            for component in components:
+                if not isinstance(component, dict) or not all(
+                    isinstance(component.get(key), str) and component[key].strip()
+                    for key in ("component_ref", "version")
+                ):
+                    raise PolicyError(
+                        f"{decision_class.get('id')}: each required component needs exact ref and version"
+                    )
+            states = assurance.get("accepted_assessment_states", ["complete"])
+            currencies = assurance.get("accepted_currency_statuses", ["current"])
+            if not states or not set(states).issubset({"complete", "provisional", "incomplete"}):
+                raise PolicyError("invalid accepted_assessment_states")
+            if not currencies or not set(currencies).issubset(
+                {"current", "review_due", "reassessment_required", "stale", "not_determined"}
+            ):
+                raise PolicyError("invalid accepted_currency_statuses")
     register = policy.get("grade_register")
     if not isinstance(register, dict) or not register:
         raise PolicyError("grade_register must map decision classes to evidenced grades (ASM-2)")
