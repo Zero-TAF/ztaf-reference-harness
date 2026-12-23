@@ -70,7 +70,7 @@ def resolve_assessments(registry, action: dict, decision_class: dict) -> list[di
             raise AssessmentGateError(f"AVA not found: {reference['ava_id']}")
         if artifact.get("artifact_hash") != ava_content_hash(artifact):
             raise AssessmentGateError(f"AVA integrity verification failed: {reference['ava_id']}")
-        if reference.get("artifact_hash", artifact["artifact_hash"]) != artifact["artifact_hash"]:
+        if reference.get("artifact_hash") != artifact["artifact_hash"]:
             raise AssessmentGateError(f"AVA hash reference mismatch: {reference['ava_id']}")
         if artifact.get("lifecycle_status") != "active":
             raise AssessmentGateError(f"AVA is not active: {reference['ava_id']}")
