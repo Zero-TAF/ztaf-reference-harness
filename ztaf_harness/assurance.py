@@ -33,6 +33,8 @@ def resolve_assessments(registry, action: dict, decision_class: dict) -> list[di
     if not config.get("required", False):
         return []
 
+    if registry is None:
+        raise AssessmentGateError("no AVA assessment registry is configured")
     requirements = config.get("required_components", [])
     if not isinstance(requirements, list) or not requirements:
         raise AssessmentGateError("policy requires AVA evidence but declares no required_components")
