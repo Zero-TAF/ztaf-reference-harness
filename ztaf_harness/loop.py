@@ -274,7 +274,7 @@ class DecisionPoint:
 
     def _try_record(self, action, class_id, rule, decision, chain_hash, now, trace,
                     required=None, evidenced=None, vulnerability_assessments=None,
-                    provenance_failure=None):
+                    provenance_failure=None, ava_provenance=None):
         """Best-effort record on early denials; a broken store must not mask
         the deny itself."""
         try:
@@ -283,7 +283,8 @@ class DecisionPoint:
                            task_identity=action.get("parameters", {}).get("subject", "unknown"),
                            now=now, required=required or "TG-0", evidenced=evidenced or "TG-0",
                            vulnerability_assessments=vulnerability_assessments,
-                           provenance_failure=provenance_failure)
+                           provenance_failure=provenance_failure,
+                           ava_provenance=ava_provenance)
         except Exception as exc:  # EVD-6: the store is down; the action is dead
             trace.append(f"EVIDENCE: write failed ({exc}) — action did not happen")
             return None
