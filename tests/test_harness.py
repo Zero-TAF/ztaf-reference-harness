@@ -351,6 +351,10 @@ class TestAVAProvenanceAdmission(unittest.TestCase):
         self.assertEqual(result.verdict, "permit")
         provenance = result.record["ava_provenance"][0]
         self.assertEqual(provenance["provenance_status"], "verified")
+        self.assertEqual(provenance["snapshot_binding"], "verified")
+        self.assertEqual(provenance["signature_verification"], "verified")
+        self.assertEqual(provenance["issuer_trust"], "trusted")
+        self.assertEqual(provenance["scope_authorisation"], "authorised")
         self.assertEqual(provenance["issuer_id"], "trusted-assessor-org")
         self.assertEqual(provenance["ava_id"], "ava-refund-agent-42")
         self.assertTrue(provenance["attestation_hash"].startswith("zt-sha256:"))
