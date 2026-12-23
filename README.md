@@ -7,7 +7,7 @@ The reference decision-point for the Zero-Trust Agent Framework: the runtime loo
 | Authority | Reference implementation — normative behaviour: [ztaf-spec](https://github.com/Zero-TAF/ztaf-spec) (trust clauses), [ztaf-architecture](https://github.com/Zero-TAF/ztaf-architecture) (runtime loop, boundaries) |
 | Tier | T4 (realization) |
 | Wave | W4 |
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Status | Active |
 | Licence | MIT |
 
